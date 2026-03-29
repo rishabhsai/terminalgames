@@ -1,0 +1,7 @@
+.ssh/
+.env
+.env.local
+*.exe
+*.test
+vendor/
+server
