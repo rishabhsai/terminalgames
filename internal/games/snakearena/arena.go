@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	arenaW   = 40
-	arenaH   = 20
-	tickRate = 120 * time.Millisecond
+	arenaW   = 60
+	arenaH   = 30
+	tickRate = 100 * time.Millisecond
 	numBots  = 3
 )
 
@@ -31,12 +31,12 @@ const (
 type point struct{ x, y int }
 
 type snake struct {
-	body    []point
-	dir     direction
-	alive   bool
-	color   lipgloss.Color
-	name    string
-	score   int
+	body  []point
+	dir   direction
+	alive bool
+	color lipgloss.Color
+	name  string
+	score int
 }
 
 type BackToMenuMsg struct{}
@@ -46,10 +46,16 @@ type Model struct {
 	player   snake
 	bots     []snake
 	food     []point
+	drops    []drop // points dropped by dead bots
 	width    int
 	height   int
 	gameOver bool
 	quitting bool
+}
+
+type drop struct {
+	pos   point
+	value int
 }
 
 var botColors = []lipgloss.Color{
@@ -58,7 +64,7 @@ var botColors = []lipgloss.Color{
 	lipgloss.Color("#BD93F9"),
 }
 
-var botNames = []string{"🔴 Red", "🟠 Orange", "🟣 Purple"}
+var botNames = []string{"Red", "Orange", "Purple"}
 
 func New() tea.Model {
 	m := Model{
@@ -67,14 +73,13 @@ func New() tea.Model {
 			dir:   right,
 			alive: true,
 			color: lipgloss.Color("#50FA7B"),
-			name:  "🟢 You",
+			name:  "You",
 		},
-		width:  80,
-		height: 24,
+		width:  120,
+		height: 40,
 	}
 
-	// Spawn bots in corners
-	corners := []point{{3, 3}, {arenaW - 4, 3}, {3, arenaH - 4}}
+	corners := []point{{5, 5}, {arenaW - 6, 5}, {5, arenaH - 6}}
 	for i := 0; i < numBots; i++ {
 		m.bots = append(m.bots, snake{
 			body:  []point{corners[i]},
@@ -85,8 +90,7 @@ func New() tea.Model {
 		})
 	}
 
-	// Spawn initial food
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 8; i++ {
 		m.spawnFood()
 	}
 
@@ -116,11 +120,6 @@ func (m *Model) isOccupied(p point) bool {
 			}
 		}
 	}
-	for _, f := range m.food {
-		if f == p {
-			return true
-		}
-	}
 	return false
 }
 
@@ -142,6 +141,20 @@ func moveHead(head point, dir direction) point {
 		return point{head.x + 1, head.y}
 	}
 	return head
+}
+
+func opposite(d direction) direction {
+	switch d {
+	case up:
+		return down
+	case down:
+		return up
+	case left:
+		return right
+	case right:
+		return left
+	}
+	return d
 }
 
 func (m *Model) moveSnake(s *snake) {
@@ -166,9 +179,20 @@ func (m *Model) moveSnake(s *snake) {
 		newHead.y = 0
 	}
 
-	// Check collision with all snakes
 	if m.collides(newHead, s) {
 		s.alive = false
+		// Drop points as collectibles
+		if s.score > 0 {
+			dropValue := s.score / max(len(s.body), 1)
+			if dropValue < 5 {
+				dropValue = 5
+			}
+			for _, seg := range s.body {
+				if rand.Float64() < 0.4 {
+					m.drops = append(m.drops, drop{pos: seg, value: dropValue})
+				}
+			}
+		}
 		return
 	}
 
@@ -185,29 +209,37 @@ func (m *Model) moveSnake(s *snake) {
 			break
 		}
 	}
+
+	// Check drops
+	for i, d := range m.drops {
+		if d.pos == newHead {
+			s.score += d.value
+			m.drops = append(m.drops[:i], m.drops[i+1:]...)
+			ate = true // keep the segment as a bonus
+			break
+		}
+	}
+
 	if !ate {
 		s.body = s.body[:len(s.body)-1]
 	}
 }
 
 func (m *Model) collides(p point, self *snake) bool {
-	// Self collision (skip head)
 	for i := 1; i < len(self.body); i++ {
 		if self.body[i] == p {
 			return true
 		}
 	}
-	// Player collision
-	if self != &m.player {
+	if self != &m.player && m.player.alive {
 		for _, s := range m.player.body {
 			if s == p {
 				return true
 			}
 		}
 	}
-	// Bot collision
 	for i := range m.bots {
-		if &m.bots[i] == self {
+		if &m.bots[i] == self || !m.bots[i].alive {
 			continue
 		}
 		for _, s := range m.bots[i].body {
@@ -224,9 +256,27 @@ func (m *Model) updateBotAI(bot *snake) {
 		return
 	}
 
+	// Bots make mistakes — 25% chance of random move
+	if rand.Float64() < 0.25 {
+		allDirs := []direction{up, down, left, right}
+		// Shuffle and pick a safe random one (no 180 turns)
+		rand.Shuffle(len(allDirs), func(i, j int) { allDirs[i], allDirs[j] = allDirs[j], allDirs[i] })
+		for _, d := range allDirs {
+			if d == opposite(bot.dir) {
+				continue
+			}
+			nh := wrapHead(moveHead(bot.body[0], d))
+			if !m.collides(nh, bot) {
+				bot.dir = d
+				return
+			}
+		}
+		return
+	}
+
 	head := bot.body[0]
 
-	// Find nearest food
+	// Find nearest food or drop
 	var nearest point
 	bestDist := 9999
 	for _, f := range m.food {
@@ -236,8 +286,14 @@ func (m *Model) updateBotAI(bot *snake) {
 			nearest = f
 		}
 	}
+	for _, dr := range m.drops {
+		d := abs(dr.pos.x-head.x) + abs(dr.pos.y-head.y)
+		if d < bestDist {
+			bestDist = d
+			nearest = dr.pos
+		}
+	}
 
-	// Try to move toward food
 	possible := []direction{}
 	if nearest.x < head.x {
 		possible = append(possible, left)
@@ -250,23 +306,13 @@ func (m *Model) updateBotAI(bot *snake) {
 		possible = append(possible, down)
 	}
 
-	// Filter out directions that would cause collision
+	// Filter out 180-degree turns and collisions
 	var safe []direction
 	for _, d := range possible {
-		nh := moveHead(head, d)
-		// Wrap
-		if nh.x < 0 {
-			nh.x = arenaW - 1
+		if d == opposite(bot.dir) {
+			continue
 		}
-		if nh.x >= arenaW {
-			nh.x = 0
-		}
-		if nh.y < 0 {
-			nh.y = arenaH - 1
-		}
-		if nh.y >= arenaH {
-			nh.y = 0
-		}
+		nh := wrapHead(moveHead(head, d))
 		if !m.collides(nh, bot) {
 			safe = append(safe, d)
 		}
@@ -278,25 +324,32 @@ func (m *Model) updateBotAI(bot *snake) {
 		// Try any safe direction
 		allDirs := []direction{up, down, left, right}
 		for _, d := range allDirs {
-			nh := moveHead(head, d)
-			if nh.x < 0 {
-				nh.x = arenaW - 1
+			if d == opposite(bot.dir) {
+				continue
 			}
-			if nh.x >= arenaW {
-				nh.x = 0
-			}
-			if nh.y < 0 {
-				nh.y = arenaH - 1
-			}
-			if nh.y >= arenaH {
-				nh.y = 0
-			}
+			nh := wrapHead(moveHead(head, d))
 			if !m.collides(nh, bot) {
 				bot.dir = d
 				return
 			}
 		}
 	}
+}
+
+func wrapHead(p point) point {
+	if p.x < 0 {
+		p.x = arenaW - 1
+	}
+	if p.x >= arenaW {
+		p.x = 0
+	}
+	if p.y < 0 {
+		p.y = arenaH - 1
+	}
+	if p.y >= arenaH {
+		p.y = 0
+	}
+	return p
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -340,21 +393,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Update bot AI
 		for i := range m.bots {
 			m.updateBotAI(&m.bots[i])
 		}
 
-		// Move all snakes
 		m.moveSnake(&m.player)
 		for i := range m.bots {
 			m.moveSnake(&m.bots[i])
 		}
 
-		// Check if game over (player dead or last alive)
 		if !m.player.alive {
 			m.gameOver = true
 		}
+
+		// Also end if player is last alive
 		aliveCount := 0
 		if m.player.alive {
 			aliveCount++
@@ -364,7 +416,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				aliveCount++
 			}
 		}
-		if aliveCount <= 1 {
+		if aliveCount <= 1 && m.player.alive {
 			m.gameOver = true
 		}
 
@@ -380,19 +432,17 @@ func (m Model) View() string {
 
 	var b strings.Builder
 
-	title := lipgloss.NewStyle().Foreground(styles.Cyan).Bold(true).Render("  🐍 SNAKE ARENA")
+	title := lipgloss.NewStyle().Foreground(styles.Cyan).Bold(true).Render("  ⚔️  SNAKE ARENA")
 	b.WriteString(title + "  " + styles.Dim.Render("WASD/Arrows • q: menu • r: restart") + "\n\n")
 
 	// Scoreboard
 	allSnakes := append([]snake{m.player}, m.bots...)
 	for _, s := range allSnakes {
 		status := "●"
+		nameStyle := lipgloss.NewStyle().Foreground(s.color).Bold(true)
 		if !s.alive {
 			status = "✗"
-		}
-		nameStyle := lipgloss.NewStyle().Foreground(s.color)
-		if !s.alive {
-			nameStyle = nameStyle.Strikethrough(true)
+			nameStyle = nameStyle.Strikethrough(true).Bold(false)
 		}
 		b.WriteString("  " + nameStyle.Render(status+" "+s.name) +
 			lipgloss.NewStyle().Foreground(styles.Gray).Render(fmt.Sprintf(" %d", s.score)) + "  ")
@@ -401,18 +451,17 @@ func (m Model) View() string {
 
 	// Build occupancy maps
 	type cellInfo struct {
-		color lipgloss.Color
+		color  lipgloss.Color
 		isHead bool
 	}
 	cells := make(map[point]cellInfo)
 
-	for i, s := range allSnakes {
+	for _, s := range allSnakes {
 		if !s.alive {
 			continue
 		}
 		for j, p := range s.body {
 			cells[p] = cellInfo{color: s.color, isHead: j == 0}
-			_ = i
 		}
 	}
 
@@ -421,7 +470,11 @@ func (m Model) View() string {
 		foodSet[f] = true
 	}
 
-	// Board
+	dropSet := make(map[point]int)
+	for _, d := range m.drops {
+		dropSet[d.pos] = d.value
+	}
+
 	topBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╭" + strings.Repeat("──", arenaW) + "╮")
 	b.WriteString(topBorder + "\n")
 
@@ -433,10 +486,12 @@ func (m Model) View() string {
 				if ci.isHead {
 					b.WriteString(lipgloss.NewStyle().Foreground(ci.color).Bold(true).Render("██"))
 				} else {
-					b.WriteString(lipgloss.NewStyle().Foreground(ci.color).Render("▓▓"))
+					b.WriteString(lipgloss.NewStyle().Foreground(ci.color).Render("██"))
 				}
 			} else if foodSet[p] {
 				b.WriteString(lipgloss.NewStyle().Foreground(styles.Yellow).Render("••"))
+			} else if _, ok := dropSet[p]; ok {
+				b.WriteString(lipgloss.NewStyle().Foreground(styles.Pink).Bold(true).Render("◆◆"))
 			} else {
 				b.WriteString("  ")
 			}
@@ -446,6 +501,11 @@ func (m Model) View() string {
 
 	botBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╰" + strings.Repeat("──", arenaW) + "╯")
 	b.WriteString(botBorder + "\n")
+
+	// Legend
+	b.WriteString("  " +
+		lipgloss.NewStyle().Foreground(styles.Yellow).Render("•• food") + "  " +
+		lipgloss.NewStyle().Foreground(styles.Pink).Render("◆◆ dropped points") + "\n")
 
 	if m.gameOver {
 		var result string
@@ -477,4 +537,11 @@ func abs(x int) int {
 		return -x
 	}
 	return x
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }

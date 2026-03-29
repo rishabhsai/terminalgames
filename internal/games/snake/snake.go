@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	boardWidth  = 40
-	boardHeight = 20
+	boardWidth  = 50
+	boardHeight = 25
 	tickRate    = 100 * time.Millisecond
 )
 
@@ -205,19 +205,8 @@ func (m Model) View() string {
 		b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  │"))
 		for x := 0; x < boardWidth; x++ {
 			p := point{x, y}
-			if idx, ok := snakeSet[p]; ok {
-				if idx == 0 {
-					// Head
-					b.WriteString(lipgloss.NewStyle().Foreground(styles.Green).Bold(true).Render("██"))
-				} else {
-					// Body - gradient from bright to dim
-					intensity := float64(idx) / float64(len(m.snake))
-					if intensity < 0.5 {
-						b.WriteString(lipgloss.NewStyle().Foreground(styles.Green).Render("▓▓"))
-					} else {
-						b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("#2D6B3F")).Render("░░"))
-					}
-				}
+			if _, ok := snakeSet[p]; ok {
+				b.WriteString(lipgloss.NewStyle().Foreground(styles.Green).Render("██"))
 			} else if p == m.food {
 				b.WriteString(lipgloss.NewStyle().Foreground(styles.Red).Bold(true).Render("●·"))
 			} else {

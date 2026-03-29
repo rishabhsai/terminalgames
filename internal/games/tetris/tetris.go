@@ -13,13 +13,10 @@ import (
 )
 
 const (
-	boardW   = 10
-	boardH   = 20
-	cellW    = 2 // each cell is 2 chars wide
+	boardW   = 12
+	boardH   = 22
 	tickRate = 500 * time.Millisecond
 )
-
-// ── Tetromino Definitions ───────────────────────────────────────────────────
 
 type piece struct {
 	blocks []point
@@ -41,8 +38,6 @@ var tetrominoes = []piece{
 }
 
 type tickMsg time.Time
-
-// ── Model ───────────────────────────────────────────────────────────────────
 
 type cell struct {
 	filled bool
@@ -67,7 +62,7 @@ type Model struct {
 func New() tea.Model {
 	m := Model{
 		width:  80,
-		height: 24,
+		height: 40,
 		level:  1,
 	}
 	m.current = randomPiece()
@@ -79,7 +74,6 @@ func New() tea.Model {
 
 func randomPiece() piece {
 	p := tetrominoes[rand.Intn(len(tetrominoes))]
-	// Deep copy blocks
 	blocks := make([]point, len(p.blocks))
 	copy(blocks, p.blocks)
 	return piece{blocks: blocks, color: p.color}
@@ -112,7 +106,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, key.NewBinding(key.WithKeys("up", "w"))):
 			m.rotate()
 		case key.Matches(msg, key.NewBinding(key.WithKeys(" "))):
-			// Hard drop
 			for m.tryMove(0, 1) {
 			}
 			m.lockPiece()
@@ -162,11 +155,9 @@ func (m *Model) tryMove(dx, dy int) bool {
 
 func (m *Model) rotate() {
 	rotated := make([]point, len(m.current.blocks))
-	// Find bounds for rotation pivot
 	for i, b := range m.current.blocks {
 		rotated[i] = point{-b.y, b.x}
 	}
-	// Normalize to positive coordinates
 	minX, minY := rotated[0].x, rotated[0].y
 	for _, b := range rotated {
 		if b.x < minX {
@@ -180,7 +171,6 @@ func (m *Model) rotate() {
 		rotated[i].x -= minX
 		rotated[i].y -= minY
 	}
-	// Check if valid
 	for _, b := range rotated {
 		nx := m.currentX + b.x
 		ny := m.currentY + b.y
@@ -208,7 +198,6 @@ func (m *Model) lockPiece() {
 	m.currentX = boardW/2 - 1
 	m.currentY = 0
 
-	// Check game over
 	for _, b := range m.current.blocks {
 		x := m.currentX + b.x
 		y := m.currentY + b.y
@@ -231,12 +220,11 @@ func (m *Model) clearLines() {
 		}
 		if full {
 			cleared++
-			// Shift everything down
 			for yy := y; yy > 0; yy-- {
 				m.board[yy] = m.board[yy-1]
 			}
 			m.board[0] = [boardW]cell{}
-			y++ // recheck this row
+			y++
 		}
 	}
 	if cleared > 0 {
@@ -256,25 +244,28 @@ func (m Model) View() string {
 
 	var b strings.Builder
 
-	// Title
 	title := lipgloss.NewStyle().Foreground(styles.Cyan).Bold(true).Render("  🧱 TETRIS")
 	controls := styles.Dim.Render("WASD/Arrows • Space: drop • q: menu")
 	b.WriteString(title + "  " + controls + "\n\n")
 
-	// Build board with current piece overlay
+	// Overlay current piece
 	overlay := make(map[point]lipgloss.Color)
 	for _, bl := range m.current.blocks {
 		overlay[point{m.currentX + bl.x, m.currentY + bl.y}] = m.current.color
 	}
 
-	// Ghost piece (drop preview)
-	ghostY := m.currentY
+	// Ghost piece — simulate dropping current piece straight down
+	ghostOffset := 0
 	for {
 		valid := true
 		for _, bl := range m.current.blocks {
 			nx := m.currentX + bl.x
-			ny := ghostY + 1 + bl.y
-			if ny >= boardH || (ny >= 0 && m.board[ny][nx].filled) {
+			ny := m.currentY + bl.y + ghostOffset + 1
+			if ny >= boardH {
+				valid = false
+				break
+			}
+			if ny >= 0 && m.board[ny][nx].filled {
 				valid = false
 				break
 			}
@@ -282,20 +273,19 @@ func (m Model) View() string {
 		if !valid {
 			break
 		}
-		ghostY++
+		ghostOffset++
 	}
 	ghost := make(map[point]bool)
-	for _, bl := range m.current.blocks {
-		ghost[point{m.currentX + bl.x, ghostY + bl.y}] = true
+	if ghostOffset > 0 {
+		for _, bl := range m.current.blocks {
+			ghost[point{m.currentX + bl.x, m.currentY + bl.y + ghostOffset}] = true
+		}
 	}
 
-	// Board rendering
+	// Top border + NEXT label on same line
 	topBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╭" + strings.Repeat("──", boardW) + "╮")
-	b.WriteString(topBorder)
-
-	// Side panel - next piece + stats
 	nextLabel := lipgloss.NewStyle().Foreground(styles.Gray).Bold(true).Render("  NEXT:")
-	b.WriteString(nextLabel + "\n")
+	b.WriteString(topBorder + nextLabel + "\n")
 
 	for y := 0; y < boardH; y++ {
 		b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  │"))
@@ -304,19 +294,18 @@ func (m Model) View() string {
 			if c, ok := overlay[p]; ok {
 				b.WriteString(lipgloss.NewStyle().Foreground(c).Render("██"))
 			} else if ghost[p] {
-				b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("▒▒"))
+				b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("░░"))
 			} else if m.board[y][x].filled {
 				b.WriteString(lipgloss.NewStyle().Foreground(m.board[y][x].color).Render("██"))
 			} else {
-				b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("#1E1F29")).Render("··"))
+				b.WriteString("  ")
 			}
 		}
 		b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("│"))
 
-		// Side panel content
+		// Side panel
 		switch y {
 		case 1, 2, 3:
-			// Render next piece preview
 			row := y - 1
 			b.WriteString("  ")
 			for col := 0; col < 4; col++ {

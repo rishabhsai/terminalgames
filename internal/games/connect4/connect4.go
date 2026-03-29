@@ -15,7 +15,7 @@ import (
 
 const (
 	cols = 7
-	rows = 6
+	rows = 7
 )
 
 type cellType int
