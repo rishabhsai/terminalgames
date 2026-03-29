@@ -283,7 +283,7 @@ func (m Model) View() string {
 	}
 
 	// Top border + NEXT label on same line
-	topBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╭" + strings.Repeat("──", boardW) + "╮")
+	topBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╭" + strings.Repeat("─", boardW*2) + "╮")
 	nextLabel := lipgloss.NewStyle().Foreground(styles.Gray).Bold(true).Render("  NEXT:")
 	b.WriteString(topBorder + nextLabel + "\n")
 
@@ -331,7 +331,7 @@ func (m Model) View() string {
 		b.WriteString("\n")
 	}
 
-	botBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╰" + strings.Repeat("──", boardW) + "╯")
+	botBorder := lipgloss.NewStyle().Foreground(styles.DarkGray).Render("  ╰" + strings.Repeat("─", boardW*2) + "╯")
 	b.WriteString(botBorder + "\n")
 
 	if m.gameOver {
