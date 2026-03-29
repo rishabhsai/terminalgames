@@ -328,9 +328,9 @@ func (m Model) View() string {
 			case empty:
 				b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render(" · "))
 			case player:
-				b.WriteString(lipgloss.NewStyle().Foreground(styles.Red).Bold(true).Render(" ● "))
+				b.WriteString(lipgloss.NewStyle().Foreground(styles.Red).Bold(true).Render(" ██"))
 			case ai:
-				b.WriteString(lipgloss.NewStyle().Foreground(styles.Yellow).Bold(true).Render(" ⬤ "))
+				b.WriteString(lipgloss.NewStyle().Foreground(styles.Yellow).Bold(true).Render(" ██"))
 			}
 		}
 		b.WriteString(lipgloss.NewStyle().Foreground(styles.DarkGray).Render("│") + "\n")
@@ -347,8 +347,8 @@ func (m Model) View() string {
 	b.WriteString(nums + "\n\n")
 
 	// Legend
-	b.WriteString(lipgloss.NewStyle().Foreground(styles.Red).Render("  ● You") + "  " +
-		lipgloss.NewStyle().Foreground(styles.Yellow).Render("⬤ Gemini") + "\n")
+	b.WriteString(lipgloss.NewStyle().Foreground(styles.Red).Bold(true).Render("  ██ You") + "  " +
+		lipgloss.NewStyle().Foreground(styles.Yellow).Bold(true).Render("██ Gemini") + "\n")
 
 	switch m.state {
 	case statePlayerTurn:

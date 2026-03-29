@@ -64,7 +64,7 @@ var botColors = []lipgloss.Color{
 	lipgloss.Color("#BD93F9"),
 }
 
-var botNames = []string{"Red", "Orange", "Purple"}
+var botNames = []string{"Gemini Bot 1", "Gemini Bot 2", "Gemini Bot 3"}
 
 func New() tea.Model {
 	m := Model{
